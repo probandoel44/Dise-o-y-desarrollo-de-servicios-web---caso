@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Dashboard - MiParqueo</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body class="app-shell"><aside class="sidebar"><h2>MiParqueo</h2><nav><ul><li><a class="active" href="/dashboard">Dashboard</a></li><li><a href="/ocupacion">Ocupación</a></li><li><a href="/movimientos">Movimientos</a></li><li><a href="/alertas">Alertas</a></li><li><a href="/pagos">Pagos</a></li><li><a href="/ubicacion-vehiculos">Vehículos</a></li><li><a href="/fidelizacion">Fidelización</a></li><li><a href="/view/usuarios/list">Usuarios</a></li></ul></nav><form action="/view/logout" method="post"><button class="outline-button sidebar-logout" type="submit">Cerrar sesión</button></form></aside>
+<main class="page-content"><header class="page-header"><div><span class="eyebrow">Administración</span><h1 th:text="${title}">Dashboard</h1><p th:text="${description}">Resumen de operación del parqueadero.</p></div></header>
+    <p class="notice error" id="dashboard-space-count-error" role="status" aria-live="polite" hidden></p>
+    <section class="stat-grid dashboard-stat-grid"><article class="stat-card accent"><span>Puestos ocupados</span><strong id="occupied-spaces-count" th:text="${puestosOcupados}">0</strong><small><span id="dashboard-active-vehicles-count" th:text="${ingresosActivos}">0</span> vehículos dentro</small></article><article class="stat-card"><span>Puestos reservados</span><strong id="reserved-spaces-count" th:text="${puestosReservados}">0</strong><small>Esperando ingreso</small></article><article class="stat-card"><span>Puestos disponibles</span><strong id="available-spaces-count" th:text="${puestosDisponibles}">0</strong><small><span th:text="${ingresosActivos}">0</span> ingresos activos</small></article><article class="stat-card"><span>Alertas pendientes</span><strong id="pending-alerts-count" th:text="${alertasPendientes}">0</strong><small>Requieren revisión</small></article></section>
+    <section class="panel dashboard-finance"><div><span class="eyebrow">Recaudo confirmado</span><h2 id="confirmed-income" th:text="${'$' + #numbers.formatDecimal(recaudo, 1, 0)}">$0</h2></div><a class="text-button" href="/pagos">Ver pagos</a></section>
+    <section class="panel"><div class="panel-heading"><div><h2>Movimientos recientes</h2><span class="muted">Ingresos y salidas registrados</span></div><a class="text-button" href="/movimientos">Ver todos</a></div><div class="table-wrap"><table><thead><tr><th>Placa</th><th>Tipo</th><th>Ingreso</th><th>Puesto</th><th>Estado</th></tr></thead><tbody id="dashboard-movements-body"><tr th:each="movimiento : ${movimientos}"><td><strong th:text="${movimiento.placa}">ABC123</strong></td><td th:text="${movimiento.tipoVehiculo}">Automóvil</td><td th:text="${movimiento.fechaIngreso}">Fecha</td><td th:text="${movimiento.puestoCodigo}">A-01</td><td th:text="${movimiento.estado}">ACTIVO</td></tr><tr th:if="${#lists.isEmpty(movimientos)}"><td class="empty-state" colspan="5">No hay movimientos registrados.</td></tr></tbody></table></div></section>
+<script>
+    (() => {
+        const occupiedCount = document.getElementById('occupied-spaces-count');
+        const reservedCount = document.getElementById('reserved-spaces-count');
+        const availableCount = document.getElementById('available-spaces-count');
+        const activeVehiclesCount = document.getElementById('dashboard-active-vehicles-count');
+        const pendingAlertsCount = document.getElementById('pending-alerts-count');
+        const confirmedIncome = document.getElementById('confirmed-income');
+        const movementsBody = document.getElementById('dashboard-movements-body');
+        const errorNotice = document.getElementById('dashboard-space-count-error');
+
+        const refreshSpaceCounts = async () => {
+            try {
+                const response = await fetch('/dashboard/estado-espacios', {
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store'
+                });
+                if (response.status === 401 || response.redirected) {
+                    errorNotice.textContent = 'Tu sesión expiró. Inicia sesión nuevamente.';
+                    errorNotice.hidden = false;
+                    window.location.assign('/login.html');
+                    return;
+                }
+                if (response.status === 403) {
+                    throw new Error('Esta vista requiere una cuenta administradora.');
+                }
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const contentType = response.headers.get('content-type') || '';
+                if (!contentType.includes('application/json')) {
+                    throw new Error('El servidor no devolvió datos JSON.');
+                }
+
+                const counts = await response.json();
+                for (const key of ['puestosOcupados', 'puestosReservados', 'puestosDisponibles']) {
+                    if (!Number.isSafeInteger(counts[key]) || counts[key] < 0) {
+                        throw new Error(`Conteo inválido: ${key}`);
+                    }
+                }
+
+                occupiedCount.textContent = String(counts.puestosOcupados);
+                reservedCount.textContent = String(counts.puestosReservados);
+                availableCount.textContent = String(counts.puestosDisponibles);
+                activeVehiclesCount.textContent = String(counts.ingresosActivos);
+                pendingAlertsCount.textContent = String(counts.alertasPendientes);
+                confirmedIncome.textContent = '$' + Number(counts.recaudo || 0).toLocaleString('es-CO', {maximumFractionDigits: 0});
+
+                movementsBody.replaceChildren();
+                if (!Array.isArray(counts.movimientos) || counts.movimientos.length === 0) {
+                    const emptyRow = movementsBody.insertRow();
+                    const emptyCell = emptyRow.insertCell();
+                    emptyCell.colSpan = 5;
+                    emptyCell.className = 'empty-state';
+                    emptyCell.textContent = 'No hay movimientos registrados.';
+                } else {
+                    counts.movimientos.forEach((movimiento) => {
+                        const row = movementsBody.insertRow();
+                        const values = [movimiento.placa, movimiento.tipoVehiculo,
+                            movimiento.fechaIngreso, movimiento.puestoCodigo, movimiento.estado];
+                        values.forEach((value, index) => {
+                            const cell = row.insertCell();
+                            if (index === 0) {
+                                const strong = document.createElement('strong');
+                                strong.textContent = value || '-';
+                                cell.append(strong);
+                            } else {
+                                cell.textContent = value || '-';
+                            }
+                        });
+                    });
+                }
+
+                errorNotice.hidden = true;
+                errorNotice.textContent = '';
+            } catch (error) {
+                errorNotice.textContent = 'No se pudieron actualizar los puestos. Se volverá a intentar.';
+                errorNotice.hidden = false;
+                console.error('No se pudieron actualizar los conteos de espacios.', error);
+            } finally {
+                window.setTimeout(refreshSpaceCounts, 3000);
+            }
+        };
+
+        refreshSpaceCounts();
+    })();
+</script>
+</main></body>
+</html>
