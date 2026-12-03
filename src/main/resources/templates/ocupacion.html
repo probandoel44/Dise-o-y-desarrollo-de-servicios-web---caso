@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Ocupación - MiParqueo</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body class="app-shell">
+    <aside class="sidebar"><h2>MiParqueo</h2><nav><ul><li><a class="active" href="/ocupacion">Ocupación</a></li><li><a href="/movimientos">Movimientos</a></li><li><a href="/alertas">Alertas</a></li><li><a href="/pagos">Pagos</a></li><li><a href="/ubicacion-vehiculos">Vehículos</a></li><li><a href="/fidelizacion">Fidelización</a></li><li><a href="/view/usuarios/list">Usuarios</a></li></ul></nav><form action="/view/logout" method="post"><button class="outline-button sidebar-logout" type="submit">Cerrar sesión</button></form></aside>
+    <main class="page-content">
+        <header class="page-header"><div><span class="eyebrow">Monitoreo</span><h1 th:text="${title}">Estado de Ocupación</h1><p th:text="${description}">Disponibilidad actual del parqueadero.</p></div></header>
+        <p class="notice success" th:if="${mensaje}" th:text="${mensaje}"></p><p class="notice error" th:if="${error}" th:text="${error}"></p>
+        <section class="stat-grid"><article class="stat-card accent"><span>Ocupación</span><strong id="ocupacion-percent" th:text="${totalPuestos > 0 ? #numbers.formatDecimal(puestosOcupados * 100.0 / totalPuestos, 1, 0) + '%' : '0%'}">0%</strong><small><span id="ocupacion-count" th:text="${puestosOcupados}">0</span> de <span id="ocupacion-total" th:text="${totalPuestos}">0</span> puestos</small></article><article class="stat-card"><span>Disponibles</span><strong id="ocupacion-disponibles" th:text="${puestosDisponibles}">0</strong><small>Listos para ingreso</small></article><article class="stat-card"><span>Reservados</span><strong id="ocupacion-reservados" th:text="${puestosReservados}">0</strong><small>Separados para clientes</small></article></section>
+        <section class="panel"><div class="panel-heading"><div><span class="eyebrow">Estado actual</span><h2>Puestos del parqueadero</h2></div><div class="legend"><span><i></i> Disponible</span><span><i class="busy"></i> Ocupado</span><span><i class="reserved"></i> Reservado</span><span><i class="maintenance"></i> Mantenimiento</span></div></div><div class="parking-grid" id="parking-grid"><span th:each="spot : ${puestos}" class="spot" th:classappend="${spot.estado == 'ocupado' ? ' busy' : (spot.estado == 'reservado' ? ' reserved' : (spot.estado == 'mantenimiento' ? ' maintenance' : ''))}" th:title="${spot.zona + ' - ' + spot.estado}" th:text="${spot.codigo}">A-01</span><p class="empty-state" th:if="${#lists.isEmpty(puestos)}">No hay puestos configurados.</p></div></section>
+        <details class="panel control-panel"><summary>Actualizar disponibilidad de un puesto</summary><form action="/ocupacion/estado" method="post" class="inline-form"><label>Puesto<select name="id" required><option th:each="spot : ${puestos}" th:if="${spot.estado != 'ocupado' and spot.estado != 'reservado'}" th:value="${spot.id}" th:text="${spot.codigo + ' - ' + spot.estado}">A-01</option></select></label><label>Nuevo estado<select name="estado"><option value="disponible">Disponible</option><option value="mantenimiento">Mantenimiento</option></select></label><button class="primary-button" type="submit">Guardar estado</button></form></details>
+        <script>
+            (() => {
+                const percent = document.getElementById('ocupacion-percent');
+                const occupiedCount = document.getElementById('ocupacion-count');
+                const totalCount = document.getElementById('ocupacion-total');
+                const availableCount = document.getElementById('ocupacion-disponibles');
+                const reservedCount = document.getElementById('ocupacion-reservados');
+                const grid = document.getElementById('parking-grid');
+
+                const refreshOccupancy = async () => {
+                    try {
+                        const response = await fetch('/ocupacion/estado-puestos', {
+                            headers: { Accept: 'application/json' },
+                            cache: 'no-store'
+                        });
+                        if (!response.ok) return;
+                        const data = await response.json();
+
+                        const total = Number(data.totalPuestos || 0);
+                        const occupied = Number(data.puestosOcupados || 0);
+                        percent.textContent = total > 0 ? Math.round(occupied * 100 / total) + '%' : '0%';
+                        occupiedCount.textContent = String(occupied);
+                        totalCount.textContent = String(total);
+                        availableCount.textContent = String(data.puestosDisponibles || 0);
+                        reservedCount.textContent = String(data.puestosReservados || 0);
+
+                        grid.replaceChildren();
+                        if (!Array.isArray(data.puestos) || data.puestos.length === 0) {
+                            const empty = document.createElement('p');
+                            empty.className = 'empty-state';
+                            empty.textContent = 'No hay puestos configurados.';
+                            grid.append(empty);
+                        } else {
+                            data.puestos.forEach((puesto) => {
+                                const spot = document.createElement('span');
+                                spot.className = 'spot';
+                                if (puesto.estado === 'ocupado') spot.classList.add('busy');
+                                if (puesto.estado === 'reservado') spot.classList.add('reserved');
+                                if (puesto.estado === 'mantenimiento') spot.classList.add('maintenance');
+                                spot.title = (puesto.zona || '') + ' - ' + puesto.estado;
+                                spot.textContent = puesto.codigo;
+                                grid.append(spot);
+                            });
+                        }
+                    } catch (error) {
+                        console.error('No se pudo actualizar la ocupación.', error);
+                    } finally {
+                        window.setTimeout(refreshOccupancy, 3000);
+                    }
+                };
+
+                refreshOccupancy();
+            })();
+        </script>
+    </main>
+</body>
+</html>

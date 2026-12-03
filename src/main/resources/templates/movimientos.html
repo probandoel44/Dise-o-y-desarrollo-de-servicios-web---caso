@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Movimientos - MiParqueo</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body class="app-shell"><aside class="sidebar"><h2>MiParqueo</h2><nav><ul><li><a href="/ocupacion">Ocupación</a></li><li><a class="active" href="/movimientos">Movimientos</a></li><li><a href="/alertas">Alertas</a></li><li><a href="/pagos">Pagos</a></li><li><a href="/ubicacion-vehiculos">Vehículos</a></li><li><a href="/fidelizacion">Fidelización</a></li><li><a href="/view/usuarios/list">Usuarios</a></li></ul></nav><form action="/view/logout" method="post"><button class="outline-button sidebar-logout" type="submit">Cerrar sesión</button></form></aside><main class="page-content">
+	<header class="page-header"><div><span class="eyebrow">Operación</span><h1 th:text="${title}">Movimientos</h1><p th:text="${description}">Historial de ingresos y salidas.</p></div></header>
+	<p class="notice success" th:if="${mensaje}" th:text="${mensaje}"></p><p class="notice error" th:if="${error}" th:text="${error}"></p><p class="notice error" id="active-vehicles-update-error" role="status" aria-live="polite" hidden></p>
+	<section class="stat-grid"><article class="stat-card accent"><span>Vehículos dentro</span><strong id="active-vehicles-count" th:text="${ingresosActivos}">0</strong></article><article class="stat-card"><span>Puestos libres</span><strong id="available-spaces-count" th:text="${puestosDisponibles}">0</strong></article></section>
+	<section class="operation-grid"><article class="panel"><span class="eyebrow">Entrada</span><h2>Registrar ingreso</h2><form action="/movimientos/ingreso" method="post" class="stack-form"><label>Placa<input name="placa" maxlength="12" required placeholder="ABC123"></label><label>Tipo de vehículo<select name="tipoVehiculo"><option>Automóvil</option><option>Motocicleta</option><option>SUV</option><option>Camioneta</option><option>Otro</option></select></label><label>Cliente asociado<select name="usuarioCliente" required><option value="" disabled selected>Selecciona un cliente</option><option th:each="cliente : ${clientes}" th:value="${cliente.usuario}" th:text="${cliente.nombre + ' ' + cliente.apellido}">Cliente</option></select></label><button class="primary-button" type="submit">Registrar entrada</button></form></article><article class="panel"><span class="eyebrow">Salida</span><h2>Registrar salida</h2><form action="/movimientos/salida" method="post" class="stack-form"><label>Placa<input name="placa" maxlength="12" required placeholder="ABC123"></label><label>Método de pago<select name="metodo"><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option></select></label><button class="primary-button" type="submit">Registrar salida y cobro</button></form></article></section>
+	<section class="panel"><div class="panel-heading"><div><h2>Historial</h2><span class="muted">Movimientos guardados en la base de datos</span></div></div><div class="table-wrap"><table><thead><tr><th>Placa</th><th>Vehículo</th><th>Ingreso</th><th>Salida</th><th>Puesto</th><th>Cliente</th><th>Estado</th></tr></thead><tbody id="movements-history-body"><tr th:each="movimiento : ${movimientos}"><td><strong th:text="${movimiento.placa}">ABC123</strong></td><td th:text="${movimiento.tipoVehiculo}">Automóvil</td><td th:text="${movimiento.fechaIngreso}">Fecha</td><td th:text="${movimiento.fechaSalida != null ? movimiento.fechaSalida : '-'}">-</td><td th:text="${movimiento.puestoCodigo}">A-01</td><td th:text="${movimiento.usuarioCliente != null ? movimiento.usuarioCliente : '-'}">-</td><td><span class="tag" th:classappend="${movimiento.estado == 'ACTIVO' ? ' warning' : ' success'}" th:text="${movimiento.estado}">ACTIVO</span></td></tr><tr th:if="${#lists.isEmpty(movimientos)}"><td class="empty-state" colspan="7">Aún no hay movimientos registrados.</td></tr></tbody></table></div></section>
+<script>
+	(() => {
+		const count = document.getElementById('active-vehicles-count');
+		const availableCount = document.getElementById('available-spaces-count');
+		const historyBody = document.getElementById('movements-history-body');
+		const errorNotice = document.getElementById('active-vehicles-update-error');
+
+		const refreshCount = async () => {
+			try {
+				const response = await fetch('/movimientos/ingresos-activos', {
+					headers: { Accept: 'application/json' },
+					cache: 'no-store'
+				});
+				if (response.status === 401 || response.redirected) {
+					errorNotice.textContent = 'Tu sesión expiró. Inicia sesión nuevamente.';
+					errorNotice.hidden = false;
+					window.location.assign('/login.html');
+					return;
+				}
+				if (response.status === 403) {
+					throw new Error('Esta vista requiere una cuenta administradora.');
+				}
+				if (!response.ok) {
+					throw new Error(`HTTP ${response.status}`);
+				}
+
+				const contentType = response.headers.get('content-type') || '';
+				if (!contentType.includes('application/json')) {
+					throw new Error('El servidor no devolvió datos JSON.');
+				}
+
+				const data = await response.json();
+				if (!Number.isSafeInteger(data.ingresosActivos) || data.ingresosActivos < 0) {
+					throw new Error('Respuesta inválida para el conteo de vehículos.');
+				}
+
+				count.textContent = String(data.ingresosActivos);
+				availableCount.textContent = String(data.puestosDisponibles);
+
+				historyBody.replaceChildren();
+				if (!Array.isArray(data.movimientos) || data.movimientos.length === 0) {
+					const emptyRow = historyBody.insertRow();
+					const emptyCell = emptyRow.insertCell();
+					emptyCell.colSpan = 7;
+					emptyCell.className = 'empty-state';
+					emptyCell.textContent = 'Aún no hay movimientos registrados.';
+				} else {
+					data.movimientos.forEach((movimiento) => {
+						const row = historyBody.insertRow();
+						const values = [movimiento.placa, movimiento.tipoVehiculo, movimiento.fechaIngreso,
+							movimiento.fechaSalida, movimiento.puestoCodigo, movimiento.usuarioCliente, movimiento.estado];
+						values.forEach((value, index) => {
+							const cell = row.insertCell();
+							if (index === 0) {
+								const strong = document.createElement('strong');
+								strong.textContent = value || '-';
+								cell.append(strong);
+							} else if (index === 6) {
+								const tag = document.createElement('span');
+								tag.className = 'tag ' + (value === 'ACTIVO' ? 'warning' : 'success');
+								tag.textContent = value || '-';
+								cell.append(tag);
+							} else {
+								cell.textContent = value || '-';
+							}
+						});
+					});
+				}
+
+				errorNotice.hidden = true;
+				errorNotice.textContent = '';
+			} catch (error) {
+				errorNotice.textContent = 'No se pudo actualizar el conteo de vehículos. Se volverá a intentar.';
+				errorNotice.hidden = false;
+				console.error('No se pudo actualizar el conteo de vehículos dentro.', error);
+			} finally {
+				window.setTimeout(refreshCount, 3000);
+			}
+		};
+
+		refreshCount();
+	})();
+</script>
+</main></body>
+</html>
